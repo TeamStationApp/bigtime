@@ -40,6 +40,8 @@ public class ClapScheduler {
     private static final long MAX_INTERVAL_MS = 10_000;
     /** How far ahead a clap is placed, so it is still in the future when its samples are written. */
     private static final long LEAD_NANOS = 400_000_000L;
+    /** The furthest ahead a clap can be placed: the lead, plus room for a stale timestamp. */
+    private static final long MAX_WAIT_NANOS = 2 * LEAD_NANOS;
     private static final int CHUNK_MS = 10;
 
     private final Context context;
@@ -112,11 +114,14 @@ public class ClapScheduler {
         short[] chunk = new short[chunkFrames];
         AudioTimestamp stamp = new AudioTimestamp();
 
-        long framesWritten = 0;
+        // Allowed to wrap: only its difference from the track's position is ever used.
+        int framesWritten = 0;
         int clapIndex = 0;
         // The first clap comes after a full interval, not the instant the button is pressed.
         long nextClapNanos = System.nanoTime() + randomIntervalNanos();
-        long clapStartFrame = -1;
+        // Frames from the start of the next chunk to the next sample of the clap; -1 when none is
+        // placed. Never more than about MAX_WAIT_NANOS of audio.
+        int clapIn = -1;
         int clapOffset = 0;
 
         track.play();
@@ -124,49 +129,65 @@ public class ClapScheduler {
             while (enabled && !Thread.currentThread().isInterrupted()) {
                 java.util.Arrays.fill(chunk, (short) 0);
 
-                // Place the next clap once the hardware can say which sample plays when.
-                if (clapStartFrame < 0 && System.nanoTime() >= nextClapNanos - LEAD_NANOS
+                // Place the next clap once the hardware can say when this chunk will be heard.
+                if (clapIn < 0 && System.nanoTime() >= nextClapNanos - LEAD_NANOS
                         && track.getTimestamp(stamp)) {
-                    long frame = stamp.framePosition
-                            + (nextClapNanos - stamp.nanoTime) * rate / 1_000_000_000L;
-                    if (frame < framesWritten) {
-                        // Too late for the planned instant: play it as soon as possible and
-                        // log when that actually is.
-                        frame = framesWritten;
-                        nextClapNanos = stamp.nanoTime
-                                + (frame - stamp.framePosition) * 1_000_000_000L / rate;
+                    long chunkPlaysAt = ClapTiming.nextFramePlaysAt(
+                            framesWritten, stamp.framePosition, stamp.nanoTime, rate);
+                    long wait = nextClapNanos - chunkPlaysAt;
+                    // A timestamp that puts the clap further off than it can be is not to be
+                    // trusted; ask again on the next chunk.
+                    if (wait <= MAX_WAIT_NANOS) {
+                        // Too late for the planned instant: play it as soon as possible.
+                        clapIn = ClapTiming.nanosToFrames(Math.max(0, wait), rate);
+                        clapOffset = 0;
+                        // Exactly when the first sample will be heard, which is what gets logged.
+                        nextClapNanos = chunkPlaysAt + ClapTiming.framesToNanos(clapIn, rate);
+                        clapIndex++;
+                        log(clapIndex, nextClapNanos);
+                        if (listener != null) listener.onClapScheduled(clapIndex, nextClapNanos);
                     }
-                    clapStartFrame = frame;
-                    clapOffset = 0;
-                    clapIndex++;
-                    log(clapIndex, nextClapNanos);
-                    if (listener != null) listener.onClapScheduled(clapIndex, nextClapNanos);
                 }
 
                 // Mix whatever part of the clap falls inside this chunk.
-                if (clapStartFrame >= 0) {
-                    long chunkEnd = framesWritten + chunkFrames;
-                    if (clapStartFrame < chunkEnd) {
-                        int at = (int) Math.max(0, clapStartFrame + clapOffset - framesWritten);
-                        float g = gain;
-                        while (at < chunkFrames && clapOffset < clap.length) {
-                            chunk[at++] = (short) (clap[clapOffset++] * g);
-                        }
-                        if (clapOffset >= clap.length) {
-                            clapStartFrame = -1;
-                            nextClapNanos += randomIntervalNanos();
-                        }
+                if (clapIn >= 0 && clapIn < chunkFrames) {
+                    float g = gain;
+                    for (int at = clapIn; at < chunkFrames && clapOffset < clap.length; at++) {
+                        chunk[at] = (short) (clap[clapOffset++] * g);
                     }
                 }
 
-                int written = track.write(chunk, 0, chunkFrames);
-                if (written < 0) break;
-                framesWritten += written;
+                if (!writeAll(track, chunk)) break;
+                framesWritten += chunkFrames;
+
+                if (clapIn >= 0) {
+                    if (clapOffset >= clap.length) {
+                        // Done: the next one is a whole interval after this one was heard.
+                        clapIn = -1;
+                        nextClapNanos += randomIntervalNanos();
+                    } else {
+                        clapIn = Math.max(0, clapIn - chunkFrames);
+                    }
+                }
             }
         } finally {
             track.stop();
             track.release();
         }
+    }
+
+    /**
+     * Writes the whole chunk, so the frame count stays true to what was queued. False if the track
+     * failed or the clapper was switched off.
+     */
+    private boolean writeAll(AudioTrack track, short[] chunk) {
+        int done = 0;
+        while (done < chunk.length) {
+            int written = track.write(chunk, done, chunk.length - done);
+            if (written < 0 || !enabled) return false;
+            done += written;
+        }
+        return true;
     }
 
     private long randomIntervalNanos() {
