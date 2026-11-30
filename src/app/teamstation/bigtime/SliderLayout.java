@@ -88,6 +88,13 @@ public class SliderLayout extends FrameLayout {
         listener = value;
     }
 
+    /** Moves the slider to {@code percent} without telling the listener. */
+    public void setVolume(int percent) {
+        value = Math.max(0, Math.min(100, percent));
+        reported = Math.round(value);
+        invalidate();
+    }
+
     /** Only while the claps are on; turning them off hides the slider at once. */
     public void setVolumeGestureEnabled(boolean on) {
         enabled = on;

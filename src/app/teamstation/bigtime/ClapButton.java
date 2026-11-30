@@ -7,8 +7,8 @@ import android.graphics.Paint;
 import android.view.View;
 
 /**
- * The clapperboard toggle in the bottom-right corner. Off by default, drawn dimmed with a red
- * slash through it; tapping turns the claps on and shows it at full strength.
+ * The clapperboard toggle in the bottom-right corner, on at launch. On, it shows at full strength;
+ * off, it is drawn dimmed with a red slash through it.
  */
 public class ClapButton extends View {
 

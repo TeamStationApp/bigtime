@@ -11,13 +11,14 @@ reference clock for testing live sports streams.
 
 - **Millisecond clock.** Monospaced digits scaled to fill the width. The time is
   the device's local wall-clock time.
-- **Clapperboard.** Tap 🎬 in the bottom-right corner to play a clap every 5–10
-  seconds. The whole screen flashes grey at the same instant. Each clap is placed
-  at the audio sample the output hardware reports will reach the speaker at the
-  planned time, so a recording can measure its own A/V offset as the gap
-  between the flash frame and the clap's onset. Claps start off on every launch.
+- **Clapperboard.** Plays a clap every 5–10 seconds, and the whole screen
+  flashes grey at the same instant. Each clap is placed at the audio sample the
+  output hardware reports will reach the speaker at the planned time, so a
+  recording can measure its own A/V offset as the gap between the flash frame
+  and the clap's onset. Claps start on at every launch; tap 🎬 in the
+  bottom-right corner to stop them.
 - **Volume slider.** While the claps are on, a vertical drag starting in the
-  middle 75% of the screen sets the clap volume. It resets to 100% on launch.
+  middle 75% of the screen sets the clap volume. It starts at 50% on every launch.
 - **No network.** The app asks for no permissions and never goes online.
 
 ## Build
@@ -45,10 +46,10 @@ adb install -r build/app-debug.apk
 ## Driving it over adb
 
 ```sh
-adb shell am start -n app.teamstation.bigtime/.MainActivity --ez claps true
+adb shell am start -n app.teamstation.bigtime/.MainActivity --ez claps false
 ```
 
-`--ez claps true` starts the clapperboard without a tap.
+`--ez claps false` starts the clock with the clapperboard off.
 
 Claps and flashes are logged to logcat under the tag `BigTimeClap`, and to
 `claps.csv` in the app's external files directory

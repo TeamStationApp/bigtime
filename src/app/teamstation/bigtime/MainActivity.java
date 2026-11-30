@@ -10,6 +10,9 @@ import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
 
+    /** Clap volume on every fresh launch, 0 to 100. Not saved: a drag lasts until the next one. */
+    private static final int LAUNCH_VOLUME = 50;
+
     private ClockView clock;
     private ClapButton clapButton;
     private ClapScheduler claps;
@@ -40,7 +43,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Off on every launch: a clock that starts clapping on its own is a surprise.
         clapButton = new ClapButton(this);
         clapButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -49,7 +51,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        // Volume is not saved: every launch starts at full, like the button starts off.
         root = new SliderLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.setListener(new SliderLayout.Listener() {
@@ -58,6 +59,8 @@ public class MainActivity extends Activity {
                 claps.setVolume(percent);
             }
         });
+        root.setVolume(LAUNCH_VOLUME);
+        claps.setVolume(LAUNCH_VOLUME);
         root.addView(clock, matchParent());
 
         int size = (int) (72 * getResources().getDisplayMetrics().density);
@@ -69,11 +72,11 @@ public class MainActivity extends Activity {
         setContentView(root);
         hideSystemBars();
 
-        // For driving the clock over adb: `--ez claps true` starts the clapperboard without a tap.
-        if (getIntent() != null && getIntent().getBooleanExtra("claps", false)) {
-            clapButton.setOn(true);
-            root.setVolumeGestureEnabled(true);
-        }
+        // On at every launch, so the bench clock claps without a tap. `--ez claps false` over adb
+        // starts it silent. onResume starts the scheduler.
+        boolean clapsOn = getIntent() == null || getIntent().getBooleanExtra("claps", true);
+        clapButton.setOn(clapsOn);
+        root.setVolumeGestureEnabled(clapsOn);
 
         // The system can drop the hide flags and leave the navigation bar over the clock and the
         // clap button. Put them back shortly after; an edge swipe still shows the bars briefly.
